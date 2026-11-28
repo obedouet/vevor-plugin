@@ -61,11 +61,11 @@ def get_humidity_status(humidity_percentage: float) -> str:
 # captures.
 #
 # Offset map (all big-endian):
-#   off  2-3  : outdoor temperature      s16 / 10     → °C
+#   off  2-3  : outdoor temperature      t16 / 10     → °C
 #   off  7    : outdoor humidity         u8            → %
-#   off 10-11 : feels like temperature   s16 / 10     → °C
-#   off 15-16 : heat index               s16 / 10     → °C
-#   off 20-21 : dew point                s16 / 10     → °C
+#   off 10-11 : feels like temperature   t16 / 10     → °C
+#   off 15-16 : heat index               t16 / 10     → °C
+#   off 20-21 : dew point                t16 / 10     → °C
 #   off 32    : wind speed               u8  / 10     → km/h
 #   off 38    : wind gust                u8  / 10     → km/h
 #   off 42-43 : wind direction           u16           → degrees (0=N, 90=E …)
@@ -73,24 +73,29 @@ def get_humidity_status(humidity_percentage: float) -> str:
 #   off 53-54 : rain hourly              u16 / 100    → mm
 #   off 59-60 : rain daily               u16 / 100    → mm
 #   off 65-66 : illuminance              u16 / 100    → lux
-#   off 73-74 : indoor temperature       s16 / 10     → °C
+#   off 73-74 : indoor temperature       t16 / 10     → °C
 #   off 78    : indoor humidity          u8            → %
+#
+# t16 is a signed-magnitude value: bit 15 is a negative sign flag and the
+# remaining 15 bits hold the absolute value. It is NOT two's complement, so
+# unpacking it as '>h' turns -1.3 °C (0x800D) into -3275.5.
 
 def decode_dp113(b64_str):
     data = base64.b64decode(b64_str)
 
-    def s16(off):
-        return struct.unpack('>h', data[off:off+2])[0]
-
     def u16(off):
         return struct.unpack('>H', data[off:off+2])[0]
 
+    def t16(off):
+        v = u16(off)
+        return -(v & 0x7FFF) if v & 0x8000 else v
+
     return {
-        "temp_ext_c":       s16(2)  / 10,
+        "temp_ext_c":       t16(2)  / 10,
         "humidity_ext_pct": data[7],
-        "feels_like_c":     s16(10) / 10,
-        "heat_index_c":     s16(15) / 10,
-        "dewpoint_c":       s16(20) / 10,
+        "feels_like_c":     t16(10) / 10,
+        "heat_index_c":     t16(15) / 10,
+        "dewpoint_c":       t16(20) / 10,
         "wind_speed_kmh":   data[32] * 36 / 100,
         "wind_speed_mps":   data[32] / 10,
         "wind_gust_kmh":    data[38] * 36 / 100,
@@ -100,7 +105,7 @@ def decode_dp113(b64_str):
         "rain_hourly_mm":   u16(53) / 100,
         "rain_daily_mm":    u16(59) / 100,
         "lux":              u16(65) / 100,
-        "temp_int_c":       s16(73) / 10,
+        "temp_int_c":       t16(73) / 10,
         "humidity_int_pct": data[78],
     }
 
